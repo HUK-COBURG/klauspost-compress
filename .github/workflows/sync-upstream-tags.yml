@@ -1,0 +1,55 @@
+name: Sync upstream tags (without testdata)
+
+# Erzeugt täglich für neue Upstream-Releases von klauspost/compress ein Tag
+# vX.Y.Z-without-testdata. Logik: .github/scripts/sync-upstream-tags.sh
+#
+# Voraussetzung: Secret SYNC_TOKEN (fine-grained PAT oder GitHub-App-Token für dieses
+# Repository mit "Contents: Read and write" und "Workflows: Read and write").
+# GITHUB_TOKEN reicht nicht: GitHub lehnt Pushes ab, deren Commits Dateien unter
+# .github/workflows ändern, und die Upstream-Historie enthält solche Commits.
+
+on:
+  schedule:
+    - cron: "17 4 * * *" # täglich 04:17 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Nur prüfen, keine Tags pushen"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-upstream-tags
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check SYNC_TOKEN
+        env:
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: |
+          if [ -z "$SYNC_TOKEN" ]; then
+            echo "::error::Secret SYNC_TOKEN fehlt (Contents + Workflows: Read and write)"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Sync tags
+        env:
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+        run: bash .github/scripts/sync-upstream-tags.sh
